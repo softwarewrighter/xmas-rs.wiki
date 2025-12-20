@@ -1,6 +1,6 @@
 # Build and Deployment
 
-This page covers the complete build and deployment process for xmas-rs, including toolchain setup, build workflows, and deployment strategies.
+This page covers the build process, development workflow, and deployment strategies for xmas-rs.
 
 ## Table of Contents
 
@@ -10,6 +10,7 @@ This page covers the complete build and deployment process for xmas-rs, includin
 - [Development Workflow](#development-workflow)
 - [Production Build](#production-build)
 - [Deployment](#deployment)
+- [CI/CD](#cicd)
 
 ---
 
@@ -18,131 +19,77 @@ This page covers the complete build and deployment process for xmas-rs, includin
 ### Required Tools
 
 ```mermaid
-graph TD
-    DEV[Developer Machine] --> RUST[Rust Toolchain]
-    DEV --> TRUNK[Trunk Build Tool]
+flowchart LR
+    subgraph Required[Required Tools]
+        RUST[Rust Toolchain]
+        WASM[wasm32-unknown-unknown target]
+        TRUNK[Trunk CLI]
+    end
 
-    RUST --> RUSTC[rustc compiler]
-    RUST --> CARGO[cargo package manager]
-    RUST --> RUSTUP[rustup toolchain manager]
+    subgraph Optional[Optional Tools]
+        CLIPPY[Clippy]
+        RUSTFMT[rustfmt]
+    end
 
-    TRUNK --> WASM_BINDGEN[wasm-bindgen-cli]
-    TRUNK --> BUNDLER[Asset bundler]
+    RUST --> WASM
+    RUST --> TRUNK
+    RUST --> Optional
 ```
 
-### Installation Steps
+### Installation
 
-#### 1. Rust Toolchain
-
+**1. Install Rust** (if not already installed):
 ```bash
-# Install Rust via rustup (if not already installed)
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-
-# Verify installation
-rustc --version
-cargo --version
 ```
 
-#### 2. WebAssembly Target
-
+**2. Add WebAssembly target**:
 ```bash
-# Add wasm32-unknown-unknown target
 rustup target add wasm32-unknown-unknown
-
-# Verify target is installed
-rustup target list | grep wasm32
 ```
 
-#### 3. Trunk Build Tool
-
+**3. Install Trunk**:
 ```bash
-# Install trunk
 cargo install --locked trunk
-
-# Verify installation
-trunk --version
 ```
 
-### Installation Sequence
+### Version Requirements
 
-```mermaid
-sequenceDiagram
-    participant Dev as Developer
-    participant Rustup as rustup
-    participant Cargo as cargo
-    participant System as System
-
-    Dev->>Rustup: curl rustup.sh
-    Rustup->>System: Install Rust toolchain
-    Dev->>Rustup: rustup target add wasm32
-    Rustup->>System: Install WASM target
-    Dev->>Cargo: cargo install trunk
-    Cargo->>System: Compile and install trunk
-    System->>Dev: Ready for development
-```
+| Tool | Minimum Version | Recommended |
+|------|-----------------|-------------|
+| Rust | 1.85+ (2024 edition) | Latest stable |
+| Trunk | 0.21+ | Latest |
+| wasm-bindgen | Auto-managed | Latest |
 
 ---
 
 ## Build System
 
-### Build Tools Overview
+### Trunk Overview
+
+Trunk is the build tool that orchestrates the entire build process:
 
 ```mermaid
-graph TB
-    subgraph Tools[Build Tools]
-        CARGO[Cargo]
-        TRUNK[Trunk]
-        RUSTC[rustc]
-        WASM_BIND[wasm-bindgen]
+flowchart TD
+    subgraph TrunkProcess[Trunk Build Process]
+        CONFIG[Read Trunk.toml]
+        HOOK[Run pre-build hook]
+        CARGO[Invoke cargo build]
+        WASM[Process WASM output]
+        BUNDLE[Bundle assets]
+        OUTPUT[Write to dist/]
     end
 
-    subgraph Config[Configuration Files]
-        CARGO_TOML[Cargo.toml]
-        TRUNK_TOML[Trunk.toml]
-    end
-
-    subgraph Source[Source Files]
-        RUST_SRC[src/main.rs]
-        HTML_SRC[index.html]
-        CSS_SRC[styles.css]
-    end
-
-    CARGO_TOML --> CARGO
-    TRUNK_TOML --> TRUNK
-    CARGO --> RUSTC
-    RUSTC --> WASM_BIND
-    TRUNK --> CARGO
-    RUST_SRC --> CARGO
-    HTML_SRC --> TRUNK
-    CSS_SRC --> TRUNK
+    CONFIG --> HOOK
+    HOOK --> CARGO
+    CARGO --> WASM
+    WASM --> BUNDLE
+    BUNDLE --> OUTPUT
 ```
 
-### Cargo Configuration
+### Configuration Files
 
-**File**: `Cargo.toml`
-
-```toml
-[package]
-name = "xmas-rs"
-version = "0.1.0"
-edition = "2021"
-
-[dependencies]
-yew = { version = "0.21", features = ["csr"] }
-wasm-bindgen = "0.2"
-web-sys = { version = "0.3", features = ["HtmlInputElement"] }
-gloo-timers = "0.3"
-```
-
-**Key Points**:
-- **Edition 2021**: Uses latest Rust language features
-- **Yew with CSR**: Client-side rendering feature enabled
-- **web-sys features**: Only includes `HtmlInputElement` (minimal bloat)
-
-### Trunk Configuration
-
-**File**: `Trunk.toml`
-
+**Trunk.toml**:
 ```toml
 [[hooks]]
 stage = "build"
@@ -151,19 +98,60 @@ command_arguments = ["-c", "echo 'Building Yew Christmas Lights app...'"]
 
 [build]
 target = "index.html"
+dist = "dist"
 
 [watch]
-ignore = ["dist"]
+watch = ["src", "styles.css", "index.html", "images"]
+ignore = ["dist", "docs"]
 
 [serve]
-port = 8080
-address = "127.0.0.1"
+addresses = ["127.0.0.1"]
+port = 7030
 ```
 
-**Configuration Details**:
-- **Build target**: `index.html` (entry point)
-- **Watch ignore**: Prevents infinite rebuild loops
-- **Serve settings**: Local development server on port 8080
+**Cargo.toml** (key dependencies):
+```toml
+[package]
+name = "xmas-rs"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+yew = { version = "0.21", features = ["csr"] }
+web-sys = { version = "0.3", features = ["HtmlInputElement", "HtmlSelectElement"] }
+```
+
+### Build-time Code Injection
+
+The `build.rs` script injects metadata at compile time:
+
+```mermaid
+flowchart LR
+    subgraph BuildScript[build.rs]
+        GIT[Get git SHA]
+        TIME[Get timestamp]
+        HOST[Get hostname]
+    end
+
+    subgraph EnvVars[Environment Variables]
+        SHA[BUILD_GIT_SHA]
+        TS[BUILD_TIMESTAMP]
+        HN[BUILD_HOST]
+    end
+
+    subgraph MainRS[main.rs]
+        CONST[const BUILD_* = env!]
+        FOOTER[Footer display]
+    end
+
+    GIT --> SHA
+    TIME --> TS
+    HOST --> HN
+    SHA --> CONST
+    TS --> CONST
+    HN --> CONST
+    CONST --> FOOTER
+```
 
 ---
 
@@ -173,75 +161,60 @@ address = "127.0.0.1"
 
 ```mermaid
 flowchart TD
-    START[Start Build] --> CARGO_CHECK[Cargo: Check Dependencies]
-    CARGO_CHECK --> RESOLVE[Resolve and Download Crates]
-    RESOLVE --> RUSTC[rustc: Compile Rust to WASM]
-    RUSTC --> OPT[WASM Optimization]
-    OPT --> WASM_BINDGEN[wasm-bindgen: Generate JS Glue]
-    WASM_BINDGEN --> TRUNK_BUNDLE[Trunk: Bundle Assets]
-    TRUNK_BUNDLE --> COPY_HTML[Copy and Process HTML]
-    TRUNK_BUNDLE --> COPY_CSS[Copy CSS]
-    COPY_HTML --> DIST[Create dist/ Directory]
-    COPY_CSS --> DIST
-    WASM_BINDGEN --> DIST
-    DIST --> END[Build Complete]
-```
-
-### Detailed Build Sequence
-
-```mermaid
-sequenceDiagram
-    participant Dev as Developer
-    participant Trunk as Trunk
-    participant Cargo as Cargo
-    participant Rustc as rustc
-    participant WASM as wasm-bindgen
-    participant FS as File System
-
-    Dev->>Trunk: trunk serve/build
-    Trunk->>Cargo: cargo build --target wasm32
-    Cargo->>Rustc: Compile main.rs
-    Rustc->>Rustc: Type checking
-    Rustc->>Rustc: Borrow checking
-    Rustc->>Rustc: Code generation
-    Rustc->>Cargo: xmas_rs.wasm
-    Cargo->>WASM: Process WASM binary
-    WASM->>WASM: Generate JavaScript bindings
-    WASM->>WASM: Generate TypeScript definitions
-    WASM->>Trunk: Return processed assets
-    Trunk->>Trunk: Bundle HTML
-    Trunk->>Trunk: Bundle CSS
-    Trunk->>Trunk: Inject script tags
-    Trunk->>FS: Write to dist/
-    FS->>Dev: Build artifacts ready
-```
-
-### Build Artifacts
-
-```mermaid
-graph TB
-    subgraph Output[dist/ Directory]
+    subgraph Source[Source Files]
+        RS[main.rs ~1000 lines]
+        SVG[13 SVG files]
+        CSS[styles.css]
         HTML[index.html]
-        WASM_FILE[xmas_rs_bg.wasm]
-        JS_FILE[xmas_rs.js]
-        CSS_FILE[styles.css]
-        SNIPPETS[snippets/ directory]
     end
 
-    subgraph Assets[Asset Types]
-        ENTRY[HTML Entry Point]
-        BINARY[WASM Binary]
-        GLUE[JavaScript Glue Code]
-        STYLES[CSS Styles]
-        MODULES[WASM Snippets]
+    subgraph Compilation[Rust Compilation]
+        PARSE[Parse Rust code]
+        EMBED[Embed SVGs via include_str]
+        MIR[Generate MIR]
+        LLVM[LLVM IR]
+        WASM_GEN[Generate WASM]
     end
 
-    HTML --> ENTRY
-    WASM_FILE --> BINARY
-    JS_FILE --> GLUE
-    CSS_FILE --> STYLES
-    SNIPPETS --> MODULES
+    subgraph Binding[WASM Binding]
+        BINDGEN[wasm-bindgen]
+        JS[JavaScript glue code]
+        WASM_OUT[Optimized WASM]
+    end
+
+    subgraph Bundle[Asset Bundling]
+        HASH[Hash filenames]
+        INJECT[Inject into HTML]
+        COPY[Copy assets]
+    end
+
+    RS --> PARSE
+    SVG --> EMBED
+    EMBED --> PARSE
+    PARSE --> MIR
+    MIR --> LLVM
+    LLVM --> WASM_GEN
+    WASM_GEN --> BINDGEN
+    BINDGEN --> JS
+    BINDGEN --> WASM_OUT
+    CSS --> HASH
+    JS --> HASH
+    WASM_OUT --> HASH
+    HTML --> INJECT
+    HASH --> INJECT
+    INJECT --> COPY
 ```
+
+### Build Commands
+
+| Command | Purpose | Output |
+|---------|---------|--------|
+| `./scripts/dev.sh` | Development server | localhost:7030 |
+| `./scripts/build.sh` | Development build | `dist/` |
+| `trunk build --release --public-url /xmas-rs/` | GitHub Pages build | `dist/` |
+| `cargo clippy --target wasm32-unknown-unknown` | Lint check | Warnings/errors |
+| `cargo fmt` | Format code | Formatted source |
+| `cargo test` | Run tests | Test results |
 
 ---
 
@@ -249,11 +222,13 @@ graph TB
 
 ### Development Server
 
+Start the dev server with hot reload:
+
 ```bash
-trunk serve
+./scripts/dev.sh
 ```
 
-**Process**:
+This runs on **port 7030** with automatic rebuilds on file changes.
 
 ```mermaid
 sequenceDiagram
@@ -262,186 +237,148 @@ sequenceDiagram
     participant Browser as Browser
     participant WS as WebSocket
 
-    Dev->>Trunk: trunk serve
-    Trunk->>Trunk: Initial build
-    Trunk->>WS: Start WebSocket server
-    Trunk->>Trunk: Start HTTP server
-    Trunk->>Dev: Server ready at :8080
-    Dev->>Browser: Open localhost:8080
-    Browser->>Trunk: Request index.html
-    Trunk->>Browser: Serve index.html + assets
-    Browser->>WS: Connect WebSocket
-    loop File Watching
-        Trunk->>Trunk: Detect file change
-        Trunk->>Trunk: Rebuild project
+    Dev->>Trunk: ./scripts/dev.sh
+    Trunk->>Browser: Serve at localhost:7030
+    Trunk->>WS: Establish WebSocket
+
+    loop Development
+        Dev->>Dev: Edit source file
+        Trunk->>Trunk: Detect change
+        Trunk->>Trunk: Rebuild
         Trunk->>WS: Send reload signal
-        WS->>Browser: Trigger page reload
-        Browser->>Trunk: Request updated assets
-        Trunk->>Browser: Serve new assets
+        WS->>Browser: Trigger reload
+        Browser->>Trunk: Fetch new assets
     end
 ```
 
-### Hot Reload Mechanism
+### Development Scripts
 
-```mermaid
-flowchart LR
-    FILE_CHANGE[File Changed] --> DETECT[Trunk Detects Change]
-    DETECT --> BUILD[Incremental Build]
-    BUILD --> NOTIFY[WebSocket Notification]
-    NOTIFY --> RELOAD[Browser Auto-reload]
-    RELOAD --> UPDATED[Updated App Displayed]
-```
+Located in `scripts/` directory:
 
-### Development Cycle
+| Script | Purpose |
+|--------|---------|
+| `dev.sh` | Start development server on port 7030 |
+| `build.sh` | Run trunk build |
+| `serve.sh` | Build and serve production |
 
-```mermaid
-stateDiagram-v2
-    [*] --> Editing
-    Editing --> FileSaved: Save file
-    FileSaved --> Building: Trunk detects change
-    Building --> Success: Build succeeds
-    Building --> Failed: Build fails
-    Success --> Reloading: Send WebSocket signal
-    Reloading --> Running: Browser reloads
-    Failed --> ShowError: Display error in terminal
-    ShowError --> Editing: Fix error
-    Running --> Editing: Continue development
+### Code Quality Checks
+
+```bash
+# Format code
+cargo fmt
+
+# Run clippy (MUST target WASM)
+cargo clippy --target wasm32-unknown-unknown
+
+# Run tests
+cargo test
 ```
 
 ---
 
 ## Production Build
 
-### Release Build Command
+### Release Build Process
+
+```mermaid
+flowchart TD
+    START[Start Release Build] --> CLEAN[Clean previous build]
+    CLEAN --> BUILD[trunk build --release --public-url /xmas-rs/]
+    BUILD --> OPTIMIZE[WASM optimization]
+    OPTIMIZE --> HASH[Hash asset filenames]
+    HASH --> OUTPUT[Output to dist/]
+    OUTPUT --> DOCS[Copy to docs/]
+    DOCS --> VERIFY[Verify build]
+```
+
+### Build for GitHub Pages
+
+**CRITICAL**: The `--public-url` flag is required for correct asset paths:
 
 ```bash
-trunk build --release
+# Build with correct public URL
+trunk build --release --public-url /xmas-rs/
+
+# Copy to docs/ for GitHub Pages
+rm -rf docs/*
+cp -r dist/* docs/
+touch docs/.nojekyll
+
+# Verify
+ls -la docs/
 ```
 
-### Release Build Optimizations
+### Build Output Structure
 
-```mermaid
-graph TD
-    SOURCE[Source Code] --> RUSTC_OPT[rustc with optimizations]
-    RUSTC_OPT --> OPT_LEVEL[Optimization level: 's' or 'z']
-    OPT_LEVEL --> LTO[Link-Time Optimization]
-    LTO --> CODEGEN[Code Generation]
-    CODEGEN --> WASM_OPT[wasm-opt]
-    WASM_OPT --> SIZE_OPT[Size optimization]
-    SIZE_OPT --> STRIP[Strip debug info]
-    STRIP --> FINAL[Optimized WASM]
 ```
-
-### Release Build Sequence
-
-```mermaid
-sequenceDiagram
-    participant Dev as Developer
-    participant Trunk as Trunk
-    participant Cargo as Cargo
-    participant Optimizer as Optimizer
-    participant Dist as dist/
-
-    Dev->>Trunk: trunk build --release
-    Trunk->>Cargo: cargo build --release
-    Cargo->>Cargo: Set opt-level='z'
-    Cargo->>Cargo: Enable LTO
-    Cargo->>Cargo: Compile with optimizations
-    Cargo->>Optimizer: Pass WASM to optimizer
-    Optimizer->>Optimizer: Run wasm-opt
-    Optimizer->>Optimizer: Strip debug symbols
-    Optimizer->>Optimizer: Minimize size
-    Optimizer->>Trunk: Return optimized WASM
-    Trunk->>Trunk: Bundle assets
-    Trunk->>Trunk: Minify HTML/CSS
-    Trunk->>Dist: Write production build
-    Dist->>Dev: Build complete
+dist/
+├── index.html                    # Entry point
+├── styles-[hash].css             # Hashed CSS (~12KB)
+├── xmas-rs-[hash].js             # JavaScript glue (~26KB)
+├── xmas-rs-[hash]_bg.wasm        # WebAssembly binary (~1MB)
+└── favicon-[hash].ico            # Favicon
 ```
 
 ### Build Size Comparison
 
-```mermaid
-graph LR
-    subgraph Debug[Debug Build]
-        DEBUG_WASM[~500KB WASM]
-        DEBUG_SYMBOLS[+ Debug symbols]
-        DEBUG_TOTAL[Total: ~2MB]
-    end
-
-    subgraph Release[Release Build]
-        RELEASE_WASM[~150KB WASM]
-        RELEASE_OPT[+ Optimizations]
-        RELEASE_TOTAL[Total: ~200KB]
-    end
-
-    DEBUG_TOTAL -.->|Optimization| RELEASE_TOTAL
-```
+| Build Type | WASM Size | Total Size |
+|------------|-----------|------------|
+| Debug | ~2.8 MB | ~3.0 MB |
+| Release | ~1.0 MB | ~1.1 MB |
 
 ---
 
 ## Deployment
 
-### Deployment Options
+### GitHub Pages
+
+The project deploys from the `docs/` folder on the `main` branch.
 
 ```mermaid
-graph TB
-    DIST[dist/ Directory] --> STATIC[Static Hosting]
-    DIST --> CDN[CDN Distribution]
-    DIST --> CONTAINER[Container Deployment]
-
-    STATIC --> NETLIFY[Netlify]
-    STATIC --> VERCEL[Vercel]
-    STATIC --> PAGES[GitHub Pages]
-
-    CDN --> CLOUDFLARE[Cloudflare]
-    CDN --> AWS_CF[AWS CloudFront]
-
-    CONTAINER --> DOCKER[Docker]
-    CONTAINER --> K8S[Kubernetes]
-```
-
-### GitHub Pages Deployment
-
-```mermaid
-sequenceDiagram
-    participant Dev as Developer
-    participant Git as Git
-    participant GHA as GitHub Actions
-    participant Pages as GitHub Pages
-
-    Dev->>Git: Commit changes
-    Dev->>Git: Push to main
-    Git->>GHA: Trigger workflow
-    GHA->>GHA: Checkout code
-    GHA->>GHA: Install Rust + Trunk
-    GHA->>GHA: trunk build --release
-    GHA->>GHA: Upload artifacts
-    GHA->>Pages: Deploy to gh-pages branch
-    Pages->>Pages: Serve static files
-    Pages->>Dev: Site live at username.github.io
-```
-
-### Static File Server Deployment
-
-```mermaid
-flowchart TD
-    BUILD[Run: trunk build --release] --> VERIFY[Verify dist/ contents]
-    VERIFY --> UPLOAD[Upload dist/ to server]
-    UPLOAD --> NGINX[Configure web server]
-    NGINX --> HEADERS[Set proper headers]
-    HEADERS --> MIME[Configure MIME types]
-    MIME --> LIVE[Site is live]
-
-    subgraph Headers
-        WASM_MIME[application/wasm for .wasm]
-        CACHE[Cache-Control headers]
-        CORS[CORS if needed]
+flowchart LR
+    subgraph Local[Local Development]
+        CODE[Code Changes]
+        BUILD[Release Build]
+        DOCS[Copy to docs/]
     end
+
+    subgraph GitHub[GitHub]
+        PUSH[Push to main]
+        PAGES[GitHub Pages]
+        LIVE[Live Site]
+    end
+
+    CODE --> BUILD
+    BUILD --> DOCS
+    DOCS --> PUSH
+    PUSH --> PAGES
+    PAGES --> LIVE
 ```
 
-### Docker Deployment
+**Complete Deployment Workflow**:
+```bash
+# 1. Run pre-commit checks
+cargo fmt --check
+cargo clippy --target wasm32-unknown-unknown
+cargo test
 
-**Dockerfile** example:
+# 2. Build for production
+trunk build --release --public-url /xmas-rs/
+
+# 3. Update docs folder
+rm -rf docs/* && cp -r dist/* docs/ && touch docs/.nojekyll
+
+# 4. Commit and push
+git add .
+git commit -m "Update build"
+git push
+```
+
+**Live Demo**: https://softwarewrighter.github.io/xmas-rs/
+
+### Alternative Deployment Options
+
+#### Docker
 
 ```dockerfile
 FROM nginx:alpine
@@ -449,157 +386,85 @@ COPY dist/ /usr/share/nginx/html/
 EXPOSE 80
 ```
 
-**Deployment sequence**:
+#### Static Hosting
 
-```mermaid
-sequenceDiagram
-    participant Dev as Developer
-    participant Docker as Docker
-    participant Registry as Container Registry
-    participant Server as Production Server
-
-    Dev->>Docker: docker build -t xmas-rs .
-    Docker->>Docker: Create image with dist/
-    Dev->>Docker: docker tag xmas-rs
-    Docker->>Registry: docker push
-    Registry->>Server: Pull image
-    Server->>Server: docker run -p 80:80
-    Server->>Dev: Application live
-```
+The `dist/` folder can be deployed to any static host:
+- Netlify
+- Vercel
+- Cloudflare Pages
+- AWS S3 + CloudFront
 
 ---
 
-## Continuous Integration
+## CI/CD
 
-### CI Pipeline
+### Pre-commit Checklist
+
+Before committing, ensure:
+
+1. **Code is formatted**: `cargo fmt --check`
+2. **No clippy warnings**: `cargo clippy --target wasm32-unknown-unknown`
+3. **Tests pass**: `cargo test`
+4. **docs/ is updated**: Run the deployment workflow
+
+### Recommended Git Workflow
 
 ```mermaid
 flowchart TD
-    PUSH[Git Push] --> CI[CI Trigger]
-    CI --> CHECKOUT[Checkout Code]
-    CHECKOUT --> SETUP[Setup Rust + WASM]
-    SETUP --> CACHE[Restore Cache]
-    CACHE --> CHECK[cargo check]
-    CHECK --> TEST[cargo test]
-    TEST --> LINT[cargo clippy]
-    LINT --> FMT[cargo fmt --check]
-    FMT --> BUILD[trunk build --release]
-    BUILD --> ARTIFACT[Store Artifacts]
-    ARTIFACT --> DEPLOY{Deploy?}
-    DEPLOY -->|main branch| PROD[Deploy to Production]
-    DEPLOY -->|other| END[End]
-    PROD --> END
+    CHANGE[Make Changes] --> FORMAT[cargo fmt]
+    FORMAT --> CLIPPY[cargo clippy --target wasm32]
+    CLIPPY --> TEST[cargo test]
+    TEST --> BUILD[trunk build --release --public-url /xmas-rs/]
+    BUILD --> DOCS[Update docs/]
+    DOCS --> COMMIT[git commit]
+    COMMIT --> PUSH[git push]
+    PUSH --> DEPLOY[GitHub Pages deploys automatically]
 ```
 
-### CI/CD Workflow
+### Build Verification
 
-```mermaid
-sequenceDiagram
-    participant Dev as Developer
-    participant Git as Git
-    participant CI as CI System
-    participant Tests as Test Suite
-    participant Deploy as Deployment
-
-    Dev->>Git: git push
-    Git->>CI: Webhook trigger
-    CI->>CI: Setup environment
-    CI->>CI: Install dependencies
-    CI->>CI: Build project
-    CI->>Tests: Run tests
-    Tests->>CI: Tests pass
-    CI->>CI: Run linters
-    CI->>Deploy: Trigger deployment
-    Deploy->>Deploy: Deploy to staging
-    Deploy->>Deploy: Run smoke tests
-    Deploy->>Deploy: Deploy to production
-    Deploy->>Dev: Deployment complete
-```
+After pushing, verify:
+1. GitHub Pages build succeeds
+2. Live demo loads correctly
+3. All features work:
+   - Settings mode configuration
+   - Demo mode display
+   - All 6 animation modes
+   - All 13 shapes render correctly
 
 ---
 
 ## Troubleshooting
 
-### Common Build Issues
+### Common Issues
 
-```mermaid
-graph TD
-    ERROR[Build Error] --> TYPE{Error Type}
+| Issue | Cause | Solution |
+|-------|-------|----------|
+| Assets 404 on GitHub Pages | Missing `--public-url` | Rebuild with `--public-url /xmas-rs/` |
+| WASM not loading | Missing `.nojekyll` | Add `touch docs/.nojekyll` |
+| Clippy fails | Wrong target | Use `--target wasm32-unknown-unknown` |
+| Hot reload not working | Port in use | Check for processes on port 7030 |
+| SVGs not displaying | Color replacement failed | Check SVG uses `fill="#000000"` |
 
-    TYPE -->|Dependency| DEP_ERR[Dependency Resolution Error]
-    TYPE -->|Compilation| COMPILE_ERR[Compilation Error]
-    TYPE -->|WASM| WASM_ERR[WASM Generation Error]
-    TYPE -->|Trunk| TRUNK_ERR[Trunk Error]
+### Debug Build Issues
 
-    DEP_ERR --> CLEAN1[cargo clean]
-    COMPILE_ERR --> FIX_CODE[Fix Rust code]
-    WASM_ERR --> CHECK_TARGET[Verify WASM target installed]
-    TRUNK_ERR --> CHECK_TRUNK[Verify Trunk version]
+```bash
+# Verbose build output
+trunk build --release -v
 
-    CLEAN1 --> REBUILD[Rebuild]
-    FIX_CODE --> REBUILD
-    CHECK_TARGET --> REBUILD
-    CHECK_TRUNK --> REBUILD
-```
+# Check WASM target is installed
+rustup target list | grep wasm32
 
-### Debug vs Release Differences
+# Verify Trunk version
+trunk --version
 
-| Aspect | Debug Build | Release Build |
-|--------|-------------|---------------|
-| Optimization | None (fast compile) | Maximum (slow compile) |
-| Size | ~2MB | ~200KB |
-| Debug info | Included | Stripped |
-| Source maps | Generated | Optional |
-| Performance | Slower runtime | Faster runtime |
-| Build time | ~10s | ~60s |
-
----
-
-## Performance Metrics
-
-### Build Time Breakdown
-
-```mermaid
-gantt
-    title Build Process Timeline
-    dateFormat X
-    axisFormat %S
-
-    section Cargo
-    Dependency resolution: 0, 5s
-    Compilation: 5s, 20s
-
-    section WASM
-    Code generation: 20s, 25s
-    wasm-bindgen: 25s, 30s
-
-    section Trunk
-    Asset bundling: 30s, 32s
-    File copying: 32s, 33s
-```
-
-### Resource Usage
-
-```mermaid
-graph TB
-    subgraph BuildResources[Build Resources]
-        CPU[CPU: 4 cores, 100% utilization]
-        RAM[RAM: ~2GB peak]
-        DISK[Disk: ~500MB cache]
-        TIME[Time: ~30-60s release build]
-    end
-
-    subgraph RuntimeResources[Runtime Resources]
-        WASM_SIZE[WASM: ~150KB]
-        JS_SIZE[JS: ~50KB]
-        CSS_SIZE[CSS: ~2KB]
-        TOTAL[Total: ~200KB]
-    end
+# Clean and rebuild
+cargo clean && trunk build --release
 ```
 
 ---
 
 **Related Pages**:
 - [[Architecture]] - System architecture overview
-- [[Component-Details]] - Component implementation details
-- [[Home]] - Return to wiki home
+- [[Component-Details]] - Component documentation
+- [[Home]] - Wiki home page

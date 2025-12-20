@@ -1,15 +1,19 @@
 # Component Details
 
-This page provides an in-depth look at each component, module, and function in the xmas-rs application.
+This page provides an in-depth look at each component, enum, and function in the xmas-rs application.
 
 ## Table of Contents
 
 - [Enums](#enums)
-  - [LightColor Enum](#lightcolor-enum)
-  - [LightShape Enum](#lightshape-enum)
-  - [DisplayMode Enum](#displaymode-enum)
-- [Light Component](#light-component)
-- [App Component](#app-component)
+  - [LightColor](#lightcolor-enum)
+  - [ImageShape](#imageshape-enum)
+  - [SelectionMode](#selectionmode-enum)
+  - [ColorMode](#colormode-enum)
+  - [AnimationMode](#animationmode-enum)
+  - [ViewMode](#viewmode-enum)
+- [Components](#components)
+  - [ChainLight Component](#chainlight-component)
+  - [App Component](#app-component)
 - [State Management](#state-management)
 - [Event Handlers](#event-handlers)
 - [Rendering Logic](#rendering-logic)
@@ -21,178 +25,373 @@ This page provides an in-depth look at each component, module, and function in t
 
 ### LightColor Enum
 
-**Location**: `src/main.rs` (lines 4-58)
+**Location**: `src/main.rs` (lines 25-89)
 
 #### Purpose
 
-Represents the four festive colors for Christmas lights in a type-safe manner.
+Represents the 8 festive colors available for Christmas lights.
 
 #### Definition
 
 ```rust
-#[derive(Clone, PartialEq)]
-enum LightColor {
+#[derive(Clone, PartialEq, Copy, Debug)]
+pub enum LightColor {
     Red,
     Green,
     White,
     Yellow,
+    Blue,
+    Purple,
+    Orange,
+    Pink,
 }
 ```
 
 #### Methods
 
-**`to_class(&self) -> &str`**
+**`as_class(&self) -> &'static str`**
 
-Converts the enum variant to a CSS class name string.
+Converts the enum variant to a CSS class name.
 
-**Returns**: A string slice representing the CSS class name
+**`as_rgb(&self) -> &'static str`**
 
-**Usage**:
-```rust
-let color = LightColor::Red;
-let class_name = color.to_class(); // Returns "red"
-```
+Returns the hex color code for SVG fill replacement.
 
-**`to_rgb(&self) -> &str`**
+| Color | CSS Class | RGB Code |
+|-------|-----------|----------|
+| Red | red | #ff0000 |
+| Green | green | #00cc00 |
+| White | white | #ffffff |
+| Yellow | yellow | #ffdd00 |
+| Blue | blue | #0088ff |
+| Purple | purple | #aa00ff |
+| Orange | orange | #ff8800 |
+| Pink | pink | #ff66cc |
 
-Converts the enum variant to an RGB hex color code.
+**`all() -> Vec<LightColor>`**
 
-**Returns**: Hex color code string
+Returns all color variants for iteration.
 
-**Color Mappings**:
-- Red: `#ff0000`
-- Green: `#00cc00`
-- Yellow: `#ffdd00`
-- White: `#ffffff`
+**`name(&self) -> &str`**
 
-**`animation_delay(&self, index: usize) -> &str`**
-
-Calculates the animation delay based on the light index for staggered blinking effect.
-
-**Returns**: Delay time string (0s, 0.25s, 0.5s, or 0.75s)
-
-**Pattern**: Uses modulo 4 to create staggered animation
-
-#### Traits
-
-- **Clone**: Allows creating copies of `LightColor` values
-- **PartialEq**: Enables equality comparison between `LightColor` values
+Returns the display name for UI dropdowns.
 
 ---
 
-### LightShape Enum
+### ImageShape Enum
 
-**Location**: `src/main.rs` (lines 14-21)
+**Location**: `src/main.rs` (lines 91-163)
 
 #### Purpose
 
-Represents the 7 unique Christmas light shapes available in the application.
+Represents the 13 unique Christmas light shapes available.
 
 #### Definition
 
 ```rust
-#[derive(Clone, PartialEq)]
-enum LightShape {
-    Circle,
+#[derive(Clone, PartialEq, Copy, Debug)]
+pub enum ImageShape {
+    Stocking,
+    XmasTree,
+    Snowman,
     Star,
-    CandyCane,
-    Bell,
-    Angel,
     Reindeer,
-    Tree,
+    Snowflake,
+    Lightbulb,
+    Icicle,
+    CandyCane,
+    Ornament,
+    Snowman2,
+    SantaSleigh,
+    Wreath,
 }
 ```
 
-#### Design Rationale
+#### Methods
 
-Each shape corresponds to inline SVG rendering in the Light component, providing:
-- Type-safe shape selection
-- Compile-time verification of shape names
-- Easy extensibility for adding new shapes
+**`all() -> Vec<ImageShape>`**
+
+Returns all shapes in alphabetical order by display name.
+
+**`name(&self) -> &str`**
+
+Returns the human-readable name for UI display.
+
+**`svg_content(&self) -> &'static str`**
+
+Returns the embedded SVG content for the shape (loaded via `include_str!` at compile time).
+
+#### Shape to SVG Mapping
+
+| Shape | Display Name | SVG File |
+|-------|--------------|----------|
+| CandyCane | Candy Cane | candy-cane.svg |
+| XmasTree | Christmas Tree | xmas-tree.svg |
+| Icicle | Icicle | icicle.svg |
+| Lightbulb | Light Bulb | lightbulb.svg |
+| Ornament | Ornament | ornament.svg |
+| Reindeer | Reindeer | reindeer.svg |
+| SantaSleigh | Santa's Sleigh | santa-sleigh.svg |
+| Snowflake | Snowflake | snowflake-1.svg |
+| Snowman | Snowman | snowman.svg |
+| Snowman2 | Snowman 2 | snowman-2.svg |
+| Star | Star | star.svg |
+| Stocking | Stocking | stocking.svg |
+| Wreath | Wreath | xmas-wreath.svg |
 
 ---
 
-### DisplayMode Enum
+### SelectionMode Enum
 
-**Location**: `src/main.rs` (lines 23-32)
+**Location**: `src/main.rs` (lines 165-186)
 
 #### Purpose
 
-Controls which lights pattern is displayed to the user.
+Controls how images are selected to fill the light chain positions.
 
 #### Definition
 
 ```rust
-#[derive(Clone, PartialEq)]
-enum DisplayMode {
-    Mixed,
-    Circle,
-    Star,
-    CandyCane,
-    Bell,
-    Angel,
-    Reindeer,
-    Tree,
+#[derive(Clone, PartialEq, Copy)]
+pub enum SelectionMode {
+    Repeat1,  // 1 image repeated 8 times
+    Repeat2,  // 2 images alternating
+    Repeat3,  // 3 images repeating
+    Repeat4,  // 4 images repeating
+    Manual8,  // 8 images selected manually
+    Random8,  // 8 random images
 }
 ```
 
-#### Modes
+#### Selection Patterns
 
-- **Mixed**: Shows one of each shape (default)
-- **Individual Shapes**: Displays 8 lights of the selected shape with varied colors
+```mermaid
+flowchart TD
+    subgraph Repeat1[Repeat1 - 1 Image]
+        R1[A A A A A A A A]
+    end
+
+    subgraph Repeat2[Repeat2 - 2 Images]
+        R2[A B A B A B A B]
+    end
+
+    subgraph Repeat4[Repeat4 - 4 Images]
+        R4[A B C D A B C D]
+    end
+
+    subgraph Manual8[Manual8 - 8 Images]
+        M8[A B C D E F G H]
+    end
+```
 
 ---
 
-## App Component
+### ColorMode Enum
 
-**Location**: `src/main.rs` (lines 24-123)
+**Location**: `src/main.rs` (lines 188-206)
 
-### Purpose
+#### Purpose
 
-The main and only component of the application. Manages all application state, handles user interactions, and renders the complete UI.
+Determines how colors are applied to the light chain.
 
-### Component Type
+#### Definition
 
-Function Component (using `#[function_component(App)]` macro)
+```rust
+#[derive(Clone, PartialEq, Copy)]
+pub enum ColorMode {
+    PerImage,    // Each position has its own color
+    AllSame,     // All images same color
+    Alternating, // Even/odd alternate between two colors
+    Rainbow,     // Cycle through all colors
+    RepeatMatch, // Repeated images get same color
+}
+```
 
-### Structure Diagram
+#### Color Application Logic
+
+```mermaid
+flowchart TD
+    INPUT[Chain of Shapes] --> MODE{ColorMode?}
+
+    MODE -->|Rainbow| RAINBOW[Cycle through 8 colors]
+    MODE -->|PerImage| PER[Each position gets indexed color]
+    MODE -->|AllSame| SAME[All get primary_color]
+    MODE -->|Alternating| ALT[Even: primary, Odd: secondary]
+    MODE -->|RepeatMatch| MATCH[Same shape = same color]
+
+    RAINBOW --> OUTPUT[Colored Chain]
+    PER --> OUTPUT
+    SAME --> OUTPUT
+    ALT --> OUTPUT
+    MATCH --> OUTPUT
+```
+
+---
+
+### AnimationMode Enum
+
+**Location**: `src/main.rs` (lines 208-230)
+
+#### Purpose
+
+Controls the animation effect applied to the lights.
+
+#### Definition
+
+```rust
+#[derive(Clone, PartialEq, Copy)]
+pub enum AnimationMode {
+    Solid,    // Always on
+    Blink,    // Classic blink
+    Fade,     // Fade in and out
+    Sequence, // Lights turn on/off in sequence
+    Wave,     // Color wave through lights
+    Chase,    // Chasing pattern
+}
+```
+
+#### Animation Details
+
+| Mode | CSS Class | Duration Multiplier | Delay Pattern |
+|------|-----------|---------------------|---------------|
+| Solid | anim-solid | N/A | None |
+| Blink | anim-blink | 1x | index % 4 * 250ms |
+| Fade | anim-fade | 1x | index % 4 * 250ms |
+| Sequence | anim-sequence | 8x | index * 150ms |
+| Wave | anim-wave | 2x | index * 150ms |
+| Chase | anim-chase | 4x | index * 150ms |
+
+---
+
+### ViewMode Enum
+
+**Location**: `src/main.rs` (lines 232-245)
+
+#### Purpose
+
+Controls which view is displayed to the user.
+
+#### Definition
+
+```rust
+#[derive(Clone, PartialEq, Copy)]
+pub enum ViewMode {
+    Settings,  // Configuration UI with 8 light preview
+    Demo,      // Full frame display with 40 lights
+}
+```
+
+---
+
+## Components
+
+### ChainLight Component
+
+**Location**: `src/main.rs` (lines 247-322)
+
+#### Purpose
+
+Renders a single animated light with dynamic SVG coloring.
+
+#### Props
+
+```rust
+#[derive(Properties, PartialEq)]
+struct ChainLightProps {
+    shape: ImageShape,
+    color: LightColor,
+    index: usize,
+    animation_mode: AnimationMode,
+    speed: i32,
+    is_playing: bool,
+    #[prop_or(0)]
+    rotation: i32,  // For side lights in demo mode
+}
+```
+
+#### Rendering Flow
+
+```mermaid
+flowchart TD
+    PROPS[ChainLightProps] --> COLOR[Get color RGB]
+    PROPS --> SVG[Get SVG content]
+
+    COLOR --> REPLACE[Replace fill=#000000 with color]
+    SVG --> REPLACE
+
+    REPLACE --> STYLED[Apply animation class]
+    STYLED --> DELAY[Calculate animation delay]
+    DELAY --> DURATION[Map speed to duration]
+
+    DURATION --> RENDER[Render div with SVG]
+
+    RENDER --> OUTPUT[Animated Light Element]
+```
+
+#### CSS Variables Set
+
+- `--anim-delay`: Staggered delay based on index
+- `--anim-duration`: Speed-based duration (500ms to 2000ms)
+
+---
+
+### App Component
+
+**Location**: `src/main.rs` (lines 329-1007)
+
+#### Purpose
+
+Main application component managing all state and UI rendering.
+
+#### State Variables
 
 ```mermaid
 graph TD
-    APP[App Component] --> STATE[State Variables]
-    APP --> HANDLERS[Event Handlers]
-    APP --> RENDER[Render Function]
+    subgraph ViewState[View State]
+        VIEW_MODE[view_mode: ViewMode]
+        MESSAGE[christmas_message: String]
+    end
 
-    STATE --> IS_PLAYING[is_playing]
-    STATE --> SPEED[speed]
-    STATE --> INPUT_REF[speed_input_ref]
+    subgraph ChainConfig[Chain Configuration]
+        SELECTION[selection_mode: SelectionMode]
+        COLOR_MODE[color_mode: ColorMode]
+        ANIMATION[animation_mode: AnimationMode]
+        IMAGES[selected_images: Vec of ImageShape]
+    end
 
-    HANDLERS --> ON_PLAY[on_play]
-    HANDLERS --> ON_STOP[on_stop]
-    HANDLERS --> ON_SPEED[on_speed_change]
+    subgraph ColorConfig[Color Configuration]
+        PRIMARY[primary_color: LightColor]
+        SECONDARY[secondary_color: LightColor]
+    end
 
-    RENDER --> LIGHTS_DIV[Lights Container]
-    RENDER --> UTILS_DIV[Utilities Container]
+    subgraph PlaybackState[Playback State]
+        SPEED[speed: i32]
+        PLAYING[is_playing: bool]
+        SEED[random_seed: usize]
+    end
 ```
 
-### Lifecycle
+#### Component Lifecycle
 
 ```mermaid
 sequenceDiagram
     participant Main
     participant Renderer
     participant App
+    participant State
     participant DOM
 
     Main->>Renderer: Create Yew Renderer
     Renderer->>App: Mount Component
-    App->>App: Initialize State
-    App->>App: Create Callbacks
-    App->>DOM: Render Initial HTML
+    App->>State: Initialize all use_state hooks
+    App->>App: Create all callbacks
+    App->>DOM: Render initial Settings view
+
     loop User Interactions
-        DOM->>App: User Event
-        App->>App: Update State
-        App->>DOM: Re-render
+        DOM->>App: User event
+        App->>State: Update relevant state
+        State->>App: Trigger re-render
+        App->>DOM: Update view
     end
 ```
 
@@ -200,365 +399,182 @@ sequenceDiagram
 
 ## State Management
 
-The App component manages three pieces of state:
+### Initial State Values
 
-### 1. is_playing
+| State | Type | Initial Value |
+|-------|------|---------------|
+| view_mode | ViewMode | Settings |
+| christmas_message | String | "Merry Christmas!" |
+| selection_mode | SelectionMode | Repeat4 |
+| color_mode | ColorMode | Rainbow |
+| animation_mode | AnimationMode | Fade |
+| speed | i32 | 3 |
+| is_playing | bool | true |
+| selected_images | Vec | [Stocking, XmasTree, Snowman, Star, Reindeer, Snowflake, Lightbulb, Icicle] |
+| primary_color | LightColor | Red |
+| secondary_color | LightColor | Green |
+| random_seed | usize | 42 |
 
-**Type**: `UseStateHandle<bool>`
-**Initial Value**: `true`
-**Purpose**: Controls whether the lights animation is active
+### Chain Building Logic
 
-**State Transitions**:
 ```mermaid
-stateDiagram-v2
-    [*] --> true: Component Mount
-    true --> false: on_stop called
-    false --> true: on_play called
+flowchart TD
+    START[Build Chain] --> MODE{SelectionMode?}
+
+    MODE -->|Repeat1| R1[8x first image]
+    MODE -->|Repeat2| R2[Alternate first 2 images]
+    MODE -->|Repeat3| R3[Cycle first 3 images]
+    MODE -->|Repeat4| R4[Cycle first 4 images]
+    MODE -->|Manual8| M8[Use all 8 selected]
+    MODE -->|Random8| RND[Generate 8 random]
+
+    R1 --> COLORS[Apply ColorMode]
+    R2 --> COLORS
+    R3 --> COLORS
+    R4 --> COLORS
+    M8 --> COLORS
+    RND --> COLORS
+
+    COLORS --> CHAIN[Vec of ImageShape and LightColor tuples]
 ```
-
-**Effects**:
-- `true`: Lights animate normally
-- `false`: "paused" CSS class added, stopping animation
-
-### 2. speed
-
-**Type**: `UseStateHandle<i32>`
-**Initial Value**: `1`
-**Purpose**: Controls animation speed (1-5)
-**Valid Range**: 1 (slowest) to 5 (fastest)
-
-**Speed Mappings**:
-
-| Speed | Duration | Description |
-|-------|----------|-------------|
-| 1 | 2s | Very slow |
-| 2 | 1.5s | Slow |
-| 3 | 1s | Normal |
-| 4 | 0.75s | Fast |
-| 5 | 0.5s | Very fast |
-
-### 3. speed_input_ref
-
-**Type**: `UseNodeRefHandle`
-**Purpose**: Reference to the speed input HTML element
-**Usage**: Allows direct access to input value when RUN button is clicked
 
 ---
 
 ## Event Handlers
 
-### on_play Callback
+### View Mode Change
 
-**Location**: `src/main.rs` (lines 42-47)
-
-**Purpose**: Resumes the lights animation
-
-**Implementation**:
-```rust
-let on_play = {
-    let is_playing = is_playing.clone();
-    Callback::from(move |_| {
-        is_playing.set(true);
-    })
-};
-```
-
-**Flow**:
 ```mermaid
 sequenceDiagram
-    User->>OnButton: Click
-    OnButton->>on_play: Trigger callback
-    on_play->>is_playing: Set to true
-    is_playing->>Component: Trigger re-render
-    Component->>DOM: Remove "paused" class
-    DOM->>CSS: Resume animation
+    User->>Select: Change view mode
+    Select->>on_view_mode_change: Trigger callback
+    on_view_mode_change->>view_mode: Set new mode
+    view_mode->>App: Trigger re-render
+    App->>DOM: Show Settings or Demo view
 ```
 
-### on_stop Callback
+### Selection Mode Change
 
-**Location**: `src/main.rs` (lines 49-54)
+Updates `selection_mode` state, which triggers chain rebuilding on next render.
 
-**Purpose**: Pauses the lights animation
+### Color Mode Change
 
-**Implementation**:
+Updates `color_mode` state, affecting how colors are applied to the chain.
+
+### Animation Mode Change
+
+Updates `animation_mode` state, changing the CSS class applied to each ChainLight.
+
+### Speed Change
+
 ```rust
-let on_stop = {
-    let is_playing = is_playing.clone();
-    Callback::from(move |_| {
-        is_playing.set(false);
-    })
-};
+// Speed validation and update
+if let Ok(value) = input.value().parse::<i32>() {
+    if (1..=5).contains(&value) {
+        speed.set(value);
+    }
+}
 ```
 
-**Flow**:
-```mermaid
-sequenceDiagram
-    User->>OffButton: Click
-    OffButton->>on_stop: Trigger callback
-    on_stop->>is_playing: Set to false
-    is_playing->>Component: Trigger re-render
-    Component->>DOM: Add "paused" class
-    DOM->>CSS: Pause animation
-```
+### Image Selection
 
-### on_speed_change Callback
-
-**Location**: `src/main.rs` (lines 56-69)
-
-**Purpose**: Updates animation speed based on user input
-
-**Implementation**:
-```rust
-let on_speed_change = {
-    let speed = speed.clone();
-    let speed_input_ref = speed_input_ref.clone();
-    Callback::from(move |e: MouseEvent| {
-        e.prevent_default();
-        if let Some(input) = speed_input_ref.cast::<HtmlInputElement>() {
-            if let Ok(value) = input.value().parse::<i32>() {
-                if (1..=5).contains(&value) {
-                    speed.set(value);
-                }
-            }
-        }
-    })
-};
-```
-
-**Flow**:
-```mermaid
-sequenceDiagram
-    User->>Input: Enter speed value
-    User->>RunButton: Click
-    RunButton->>on_speed_change: Trigger callback
-    on_speed_change->>on_speed_change: Prevent default form submit
-    on_speed_change->>Input: Get input element
-    on_speed_change->>on_speed_change: Parse value as i32
-    alt Valid range (1-5)
-        on_speed_change->>speed: Update state
-        speed->>Component: Trigger re-render
-        Component->>DOM: Update animation-duration style
-    else Invalid range
-        on_speed_change->>on_speed_change: Ignore (no state change)
-    end
-```
-
-**Validation Steps**:
-1. Prevent default form submission behavior
-2. Cast node ref to `HtmlInputElement`
-3. Parse input value as `i32`
-4. Validate range (1-5)
-5. Update state only if all checks pass
+Each image slot (0-7) has its own change handler created via `make_image_change_handler(slot)`.
 
 ---
 
 ## Rendering Logic
 
-### Lights Array
+### Settings View
 
-**Location**: `src/main.rs` (lines 30-40)
+Renders:
+- 8 ChainLight components in a row
+- Control panel with all configuration options
+- Message input for demo mode
 
-**Definition**:
-```rust
-let lights = vec![
-    LightColor::Red,
-    LightColor::Yellow,
-    LightColor::Blue,
-    LightColor::Green,
-    LightColor::Red,
-    LightColor::Yellow,
-    LightColor::Blue,
-    LightColor::Green,
-];
-```
+### Demo View
 
-**Pattern**: Repeating sequence of 4 colors, creating 8 total lights
+Renders a rectangular frame of 40 lights:
+- **Top row**: 15 lights (indices 0-14)
+- **Right column**: 5 lights (indices 15-19), rotated -90°
+- **Bottom row**: 15 lights (indices 20-34), rotated 180°
+- **Left column**: 5 lights (indices 35-39), rotated 90°
+- **Center**: Christmas message with glow effect
 
-### Animation Duration Calculation
-
-**Location**: `src/main.rs` (lines 71-79)
-
-**Logic**:
-```rust
-let animation_duration = match *speed {
-    1 => "2s",
-    2 => "1.5s",
-    3 => "1s",
-    4 => "0.75s",
-    5 => "0.5s",
-    _ => "1s",
-};
-```
-
-**Fallback**: Default to "1s" for any unexpected value
-
-### Lights Rendering
-
-**Location**: `src/main.rs` (lines 84-94)
-
-**Process**:
 ```mermaid
-flowchart TD
-    START[Start: lights.iter] --> MAP[Map each color]
-    MAP --> CLASS[Generate base class]
-    CLASS --> PAUSED{is_playing?}
-    PAUSED -->|false| ADD_PAUSED[Add paused class]
-    PAUSED -->|true| NO_PAUSED[No paused class]
-    ADD_PAUSED --> STYLE[Add animation-duration style]
-    NO_PAUSED --> STYLE
-    STYLE --> CREATE[Create div element]
-    CREATE --> MORE{More lights?}
-    MORE -->|yes| MAP
-    MORE -->|no| COLLECT[Collect to Html]
-```
+graph TD
+    subgraph DemoFrame[Demo Frame Layout]
+        TOP[Top: 15 lights]
+        LEFT[Left: 5 lights]
+        CENTER[Message]
+        RIGHT[Right: 5 lights]
+        BOTTOM[Bottom: 15 lights]
+    end
 
-**Generated HTML Structure**:
-```html
-<div class="circle red" style="animation-duration: 1s"></div>
-<div class="circle yellow" style="animation-duration: 1s"></div>
-<div class="circle blue" style="animation-duration: 1s"></div>
-<div class="circle green" style="animation-duration: 1s"></div>
-<!-- ... 4 more lights -->
-```
-
-### Controls Rendering
-
-**Location**: `src/main.rs` (lines 96-120)
-
-**Structure**:
-```
-div.utilities
-├── div.title
-│   └── h1#title: "Christmas Lights"
-└── div.buttons
-    ├── button#play (onclick: on_play): "On"
-    ├── button#stop (onclick: on_stop): "Off"
-    ├── label: "Speed:"
-    ├── input#quantity (type: number, min: 1, max: 5)
-    └── input#submit (type: submit, value: "RUN")
+    TOP --- LEFT
+    TOP --- RIGHT
+    LEFT --- CENTER
+    RIGHT --- CENTER
+    LEFT --- BOTTOM
+    RIGHT --- BOTTOM
 ```
 
 ---
 
 ## CSS Components
 
-**Location**: `styles.css`
-
-### Key CSS Classes
-
-#### .circle
-
-Base class for all light elements
-
-**Properties**:
-- `width: 50px`
-- `height: 50px`
-- `border-radius: 50%` (makes it circular)
-- `animation: blink 1s infinite`
-
-#### Color Classes
-
-**.circle.red**
-```css
-background: #ff0000;
-box-shadow: 0 0 20px #ff0000;
-animation-delay: 0s;
-```
-
-**.circle.yellow**
-```css
-background: #ffff00;
-box-shadow: 0 0 20px #ffff00;
-animation-delay: 0.25s;
-```
-
-**.circle.blue**
-```css
-background: #0000ff;
-box-shadow: 0 0 20px #0000ff;
-animation-delay: 0.5s;
-```
-
-**.circle.green**
-```css
-background: #00ff00;
-box-shadow: 0 0 20px #00ff00;
-animation-delay: 0.75s;
-```
-
-#### .paused
-
-Applied when animation is stopped
-
-```css
-.paused {
-  animation-play-state: paused !important;
-  background: #563260 !important;
-  box-shadow: none !important;
-}
-```
-
 ### Animation Keyframes
 
 #### @keyframes blink
+```css
+0%, 49% { opacity: 1; transform: scale(1); }
+50%, 100% { opacity: 0.2; transform: scale(0.9); }
+```
+
+#### @keyframes fade
+```css
+0%, 100% { opacity: 0.3; transform: scale(0.95); }
+50% { opacity: 1; transform: scale(1); }
+```
+
+#### @keyframes sequence
+```css
+0%, 10% { opacity: 1; transform: scale(1); }
+12.5%, 100% { opacity: 0.2; transform: scale(0.9); }
+```
+
+#### @keyframes wave
+```css
+0%, 100% { opacity: 0.4; transform: scale(0.95); filter: brightness(0.6); }
+25% { opacity: 1; transform: scale(1.05); filter: brightness(1.3); }
+50% { opacity: 0.7; transform: scale(1); filter: brightness(1); }
+```
+
+#### @keyframes chase
+```css
+0%, 20% { opacity: 1; transform: scale(1.1); }
+25%, 95% { opacity: 0.3; transform: scale(0.9); }
+100% { opacity: 1; transform: scale(1.1); }
+```
+
+### Color Glow Effects
+
+Each color has a corresponding drop-shadow filter:
 
 ```css
-@keyframes blink {
-  0%, 49% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50%, 100% {
-    opacity: 0.3;
-    transform: scale(0.9);
-  }
+.chain-light.red {
+    filter: drop-shadow(0 0 25px #ff0000)
+            drop-shadow(0 0 50px rgba(255, 0, 0, 0.7));
 }
 ```
 
-**Effect**: Creates a blinking effect by:
-1. Full brightness and size for first half
-2. Dim and slightly smaller for second half
-
-#### @keyframes titleBlink
+### Paused State
 
 ```css
-@keyframes titleBlink {
-  0%, 50% {
-    color: #fff;
-  }
-  51%, 100% {
-    color: #ff0000;
-  }
+.chain-light.paused {
+    animation-play-state: paused !important;
+    opacity: 0.3 !important;
+    filter: grayscale(50%) !important;
 }
-```
-
-**Effect**: Alternates title color between white and red
-
----
-
-## Component Interaction Summary
-
-```mermaid
-graph TD
-    USER[User] --> BUTTON[Button Click]
-    USER --> INPUT[Input Change]
-
-    BUTTON --> CALLBACK[Event Callback]
-    INPUT --> CALLBACK
-
-    CALLBACK --> STATE[State Update]
-
-    STATE --> RERENDER[Component Re-render]
-
-    RERENDER --> VDOM[Virtual DOM Diff]
-
-    VDOM --> PATCH[DOM Patch]
-
-    PATCH --> CSS[CSS Applied]
-
-    CSS --> VISUAL[Visual Update]
-
-    VISUAL --> USER
 ```
 
 ---
