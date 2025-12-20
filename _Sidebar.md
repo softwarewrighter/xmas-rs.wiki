@@ -4,7 +4,7 @@
 
 #### Getting Started
 - [[Home]]
-- [README](../README.md)
+- [README](https://github.com/softwarewrighter/xmas-rs#readme)
 
 #### Documentation
 - [[Architecture]]
